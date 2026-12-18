@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>متابعة توزيع الغاز — قطاع غزة</title>
+<style>
+:root{--bg:#f6f7f9;--card:#fff;--ink:#1c2430;--mut:#6b7686;--line:#e3e7ee;--acc:#0b6e4f;--warn:#b45309}
+*{box-sizing:border-box}body{margin:0;font-family:system-ui,"Segoe UI",Tahoma,sans-serif;background:var(--bg);color:var(--ink)}
+header{background:var(--acc);color:#fff;padding:14px 18px}header h1{margin:0;font-size:19px}header small{opacity:.85}
+main{max-width:980px;margin:0 auto;padding:14px;display:grid;gap:14px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px}
+h2{margin:0 0 10px;font-size:16px}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px}
+.kpi{border:1px solid var(--line);border-radius:8px;padding:10px}.kpi b{display:block;font-size:22px;margin-top:4px}.kpi span{color:var(--mut);font-size:13px}
+.bar{height:12px;background:var(--line);border-radius:6px;overflow:hidden}.bar i{display:block;height:100%;background:var(--acc)}
+table{width:100%;border-collapse:collapse;font-size:14px}th,td{padding:6px 8px;border-bottom:1px solid var(--line);text-align:right}th{color:var(--mut);font-weight:600}
+input,textarea,button{font:inherit;padding:7px 9px;border:1px solid var(--line);border-radius:6px}
+textarea{width:100%;min-height:80px}input[type=number]{width:110px}
+button{background:var(--acc);color:#fff;border:0;cursor:pointer}button.sec{background:#e9edf3;color:var(--ink)}button.x{background:none;color:var(--warn);padding:2px 6px}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:end}.row label{display:grid;gap:3px;font-size:13px;color:var(--mut)}
+.note{color:var(--mut);font-size:13px}svg{width:100%;height:220px}
+</style>
+</head>
+<body>
+<header><h1>متابعة توزيع الغاز — قطاع غزة</h1><small>تتبّع الكشوف المعبّأة وتوقّع موعد الانتهاء وبدء الدورة الجديدة</small></header>
+<main>
+  <section class="card" id="summary"></section>
+  <section class="card"><h2>الجدول الزمني المتوقع</h2><div id="plan"></div><p class="note" id="range"></p></section>
+  <section class="card"><h2>تقدّم التعبئة</h2><div id="chart"></div></section>
+
+  <section class="card">
+    <h2>إضافة منشور يومي</h2>
+    <textarea id="paste" placeholder="الصق نص المنشور هنا ثم اضغط «استخراج الأرقام» — راجع الأرقام قبل الحفظ"></textarea>
+    <div class="row" style="margin-top:8px">
+      <button class="sec" onclick="doParse()">استخراج الأرقام</button>
+      <label>التاريخ<input type="date" id="eDate"></label>
+      <label>عدد الشاحنات<input type="number" id="eTrucks" min="0"></label>
+      <label>المعبّأ (مستفيدين)<input type="number" id="eBenef" min="0" placeholder="اختياري"></label>
+      <button onclick="addEntry()">حفظ</button>
+    </div>
+    <p class="note">إذا تركت «المعبّأ» فارغاً يُحسب من عدد الشاحنات × متوسط المستفيدين للشاحنة.</p>
+  </section>
+
+  <section class="card">
+    <h2>الكشوف (الدورة الحالية)</h2>
+    <div id="sheets"></div>
+    <div class="row" style="margin-top:8px">
+      <label>اسم الكشف<input id="sName"></label><label>عدد الأسماء<input type="number" id="sTotal" min="1"></label>
+      <button onclick="addSheet()">إضافة كشف</button>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>الإدخالات اليومية</h2><div id="entries"></div>
+  </section>
+
+  <section class="card">
+    <h2>الإعدادات</h2>
+    <div class="row">
+      <label>نافذة حساب المعدل (أيام)<input type="number" id="stW" min="1"></label>
+      <label>المستفيدون للشاحنة (افتراضي)<input type="number" id="stPT" min="1"></label>
+      <label>فاصل بين الكشوف (أيام)<input type="number" id="stGS" min="0"></label>
+      <label>فاصل بين الدورات (أيام)<input type="number" id="stGR" min="0"></label>
+      <label><span><input type="checkbox" id="stAuto"> قدّر نسبة الشاحنة من البيانات</span></label>
+    </div>
+    <div class="row" style="margin-top:10px">
+      <button class="sec" onclick="exportJson()">تصدير JSON</button>
+      <label>استيراد<input type="file" id="imp" accept=".json"></label>
+      <button class="sec" onclick="newRound()">بدء دورة جديدة (تفريغ)</button>
+    </div>
+  </section>
+</main>
+<script src="forecast.js"></script>
+<script>
+const KEY='gas-gaza-v1', F=GasForecast, $=id=>document.getElementById(id);
+const nf=n=>Math.round(n).toLocaleString('ar-EG');
+const today=()=>new Date().toISOString().slice(0,10);
+let S=JSON.parse(localStorage.getItem(KEY)||'null')||{
+  settings:{windowDays:7,gapSheetDays:0,gapRoundDays:3,perTruck:2000,autoPerTruck:true},
+  sheets:[],entries:[]};
+const save=()=>{localStorage.setItem(KEY,JSON.stringify(S));render()};
+const dstr=d=>d?new Date(d+'T00:00').toLocaleDateString('ar-EG',{weekday:'short',day:'numeric',month:'short'}):'—';
+
+function doParse(){const p=F.parsePost($('paste').value);
+  if(p.trucks!=null)$('eTrucks').value=p.trucks; if(p.benef!=null)$('eBenef').value=p.benef; if(p.date)$('eDate').value=p.date;
+  if(p.trucks==null&&p.benef==null)alert('لم أجد أرقاماً واضحة، أدخلها يدوياً.');}
+function addEntry(){const date=$('eDate').value,t=$('eTrucks').value,b=$('eBenef').value;
+  if(!date||(t===''&&b===''))return alert('أدخل التاريخ والشاحنات أو المعبّأ');
+  S.entries.push({date,trucks:t===''?null:+t,benef:b===''?null:+b});$('paste').value=$('eTrucks').value=$('eBenef').value='';save();}
+function addSheet(){const n=$('sName').value.trim()||('كشف '+(S.sheets.length+1)),t=+$('sTotal').value;
+  if(!(t>0))return alert('أدخل عدد الأسماء');S.sheets.push({name:n,total:t});$('sName').value=$('sTotal').value='';save();}
+function delEntry(i){S.entries.splice(i,1);save()}
+function delSheet(i){S.sheets.splice(i,1);save()}
+function newRound(){if(confirm('سيتم حذف الإدخالات والكشوف لبدء دورة جديدة. تصدّر نسخة أولاً؟ متابعة؟')){S.entries=[];S.sheets=[];save()}}
+function exportJson(){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(S,null,1)],{type:'application/json'}));a.download='gas-gaza.json';a.click()}
+$('imp').onchange=e=>{const f=e.target.files[0];if(!f)return;f.text().then(t=>{S=JSON.parse(t);save()})};
+for(const [id,k,c] of [['stW','windowDays'],['stPT','perTruck'],['stGS','gapSheetDays'],['stGR','gapRoundDays']])
+  $(id).onchange=()=>{S.settings[k]=Math.max(k.startsWith('gap')?0:1,+$(id).value||0);save()};
+$('stAuto').onchange=()=>{S.settings.autoPerTruck=$('stAuto').checked;save()};
+
+function render(){
+  const s=S.settings;$('stW').value=s.windowDays;$('stPT').value=s.perTruck;$('stGS').value=s.gapSheetDays;$('stGR').value=s.gapRoundDays;$('stAuto').checked=s.autoPerTruck;
+  if(!$('eDate').value)$('eDate').value=today();
+  const r=F.forecast(S);
+  const total=S.sheets.reduce((a,x)=>a+x.total,0),filled=r.sheets.reduce((a,x)=>a+x.filled,0);
+  const cur=r.sheets[r.current];
+  $('summary').innerHTML=!S.sheets.length?'<b>ابدأ بإضافة الكشوف (اسم + عدد الأسماء)، ثم أدخل المنشورات اليومية.</b>':`
+   <div class="kpis">
+    <div class="kpi"><span>الكشف الحالي</span><b>${cur?cur.name:'اكتملت كل الكشوف'}</b>${cur?`<div class="bar"><i style="width:${cur.filled/cur.total*100}%"></i></div><span>${nf(cur.filled)} من ${nf(cur.total)}</span>`:''}</div>
+    <div class="kpi"><span>المتبقي في الكشف الحالي</span><b>${cur?nf(cur.total-cur.filled):0}</b></div>
+    <div class="kpi"><span>المتبقي في الدورة كلها</span><b>${nf(total-filled)}</b><span>من ${nf(total)}</span></div>
+    <div class="kpi"><span>المعدل اليومي (آخر ${s.windowDays} أيام)</span><b>${r.rates?nf(r.rates.expected):'—'}</b><span>≈ ${r.rates?(r.rates.expected/r.perTruck).toFixed(1):'—'} شاحنة/يوم</span></div>
+    <div class="kpi"><span>مستفيدون لكل شاحنة</span><b>${nf(r.perTruck)}</b></div>
+   </div>`;
+  const rows=r.plan.map(p=>`<tr><td>${p.name}</td><td>${nf(p.remaining)}</td><td>${dstr(p.start)}</td><td>${dstr(p.end)}</td></tr>`).join('');
+  $('plan').innerHTML=r.plan.length?`<table><tr><th>الكشف</th><th>المتبقي</th><th>البدء</th><th>الانتهاء المتوقع</th></tr>${rows}</table>
+   <div class="kpis" style="margin-top:10px"><div class="kpi"><span>انتهاء الدورة الحالية</span><b>${dstr(r.roundEnd)}</b></div><div class="kpi"><span>بدء الدورة الجديدة</span><b>${dstr(r.newRoundStart)}</b></div></div>`
+   :'<p class="note">لا توجد بيانات كافية للتوقع بعد (أضف إدخالاً واحداً على الأقل).</p>';
+  const sc=r.scen;$('range').textContent=sc&&sc.expected?`نطاق انتهاء الدورة: من ${dstr(sc.optimistic.roundEnd)} (متفائل) إلى ${dstr(sc.pessimistic.roundEnd)} (متحفّظ). التوقع تقريبي ويفترض استمرار نفس وتيرة دخول الشاحنات.`:'';
+  $('sheets').innerHTML=S.sheets.length?`<table><tr><th>الكشف</th><th>الأسماء</th><th>المعبّأ</th><th>المتبقي</th><th>بدأ</th><th>انتهى</th><th></th></tr>${r.sheets.map((x,i)=>`<tr><td>${x.name}</td><td>${nf(x.total)}</td><td>${nf(x.filled)}</td><td>${nf(x.total-x.filled)}</td><td>${dstr(x.startDate)}</td><td>${dstr(x.endDate)}</td><td><button class="x" onclick="delSheet(${i})">حذف</button></td></tr>`).join('')}</table>`:'';
+  $('entries').innerHTML=S.entries.length?`<table><tr><th>التاريخ</th><th>الشاحنات</th><th>المعبّأ</th><th></th></tr>${S.entries.map((e,i)=>({e,i})).sort((a,b)=>b.e.date.localeCompare(a.e.date)).map(({e,i})=>`<tr><td>${dstr(e.date)}</td><td>${e.trucks??'—'}</td><td>${nf(F.benefOf(e,r.perTruck))}${e.benef==null?' <span class="note">(محسوب)</span>':''}</td><td><button class="x" onclick="delEntry(${i})">حذف</button></td></tr>`).join('')}</table>`:'<p class="note">لا توجد إدخالات.</p>';
+  chart(r,total);
+}
+function chart(r,total){ // المعبّأ التراكمي + خط التوقع
+  if(!r.sorted||!r.sorted.length||!total){$('chart').innerHTML='';return}
+  let c=0;const pts=r.sorted.map(e=>({d:e.date,v:(c+=F.benefOf(e,r.perTruck))}));
+  const d0=pts[0].d,endD=r.roundEnd||pts[pts.length-1].d,span=Math.max(1,F.dayDiff(d0,endD));
+  const X=d=>20+F.dayDiff(d0,d)/span*560,Y=v=>200-Math.min(v,total)/total*180;
+  const line=pts.map(p=>`${X(p.d)},${Y(p.v)}`).join(' ');
+  const last=pts[pts.length-1];
+  $('chart').innerHTML=`<svg viewBox="0 0 600 220" direction="ltr"><line x1="20" y1="20" x2="580" y2="20" stroke="#cbd2dc" stroke-dasharray="4"/><line x1="20" y1="200" x2="580" y2="200" stroke="#cbd2dc"/>
+   <polyline fill="none" stroke="#0b6e4f" stroke-width="2.5" points="${line}"/>
+   ${r.roundEnd?`<line x1="${X(last.d)}" y1="${Y(last.v)}" x2="${X(r.roundEnd)}" y2="${Y(total)}" stroke="#b45309" stroke-width="2" stroke-dasharray="6"/>`:''}
+   <text x="22" y="14" font-size="11" fill="#6b7686">${nf(total)}</text><text x="22" y="214" font-size="11" fill="#6b7686">${d0}</text><text x="578" y="214" font-size="11" fill="#6b7686" text-anchor="end">${endD}</text></svg>`;
+}
+render();
+</script>
+</body>
+</html>
