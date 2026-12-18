@@ -67,6 +67,8 @@ button{background:var(--acc);color:#fff;border:0;cursor:pointer}button.sec{backg
     <div class="row" style="margin-top:10px">
       <button class="sec" onclick="exportJson()">تصدير JSON</button>
       <label>استيراد<input type="file" id="imp" accept=".json"></label>
+      <button class="sec" onclick="loadPosts()">تحديث من القناة</button>
+      <label>أو ملف posts.json<input type="file" id="impPosts" accept=".json"></label>
       <button class="sec" onclick="newRound()">بدء دورة جديدة (تفريغ)</button>
     </div>
   </section>
@@ -99,6 +101,16 @@ for(const [id,k,c] of [['stW','windowDays'],['stPT','perTruck'],['stGS','gapShee
   $(id).onchange=()=>{S.settings[k]=Math.max(k.startsWith('gap')?0:1,+$(id).value||0);save()};
 $('stAuto').onchange=()=>{S.settings.autoPerTruck=$('stAuto').checked;save()};
 
+// استيراد منشورات القناة (data/posts.json) → إدخالات يومية، بدون تكرار (حسب رقم المنشور)
+function ingestPosts(d){let n=0;const seen=new Set(S.entries.map(e=>e.pid).filter(Boolean));
+  for(const p of d.posts||[]){if(seen.has(p.id))continue;const x=F.parsePost(p.text);
+    if(x.trucks==null&&x.benef==null)continue;
+    S.entries.push({pid:p.id,date:x.date||p.date.slice(0,10),trucks:x.trucks,benef:x.benef,auto:true});n++}
+  save();return n}
+async function loadPosts(quiet){try{const r=await fetch('data/posts.json?'+Date.now());if(!r.ok)throw 0;
+  const n=ingestPosts(await r.json());if(!quiet)alert('أُضيف '+n+' إدخال جديد — راجع الأرقام المحسوبة آلياً')}
+  catch(e){if(!quiet)alert('تعذّر تحميل data/posts.json (افتح الصفحة عبر GitHub Pages أو اختر الملف يدوياً)')}}
+$('impPosts').onchange=e=>{const f=e.target.files[0];if(f)f.text().then(t=>alert('أُضيف '+ingestPosts(JSON.parse(t))+' إدخال'))};
 function render(){
   const s=S.settings;$('stW').value=s.windowDays;$('stPT').value=s.perTruck;$('stGS').value=s.gapSheetDays;$('stGR').value=s.gapRoundDays;$('stAuto').checked=s.autoPerTruck;
   if(!$('eDate').value)$('eDate').value=today();
@@ -119,7 +131,7 @@ function render(){
    :'<p class="note">لا توجد بيانات كافية للتوقع بعد (أضف إدخالاً واحداً على الأقل).</p>';
   const sc=r.scen;$('range').textContent=sc&&sc.expected?`نطاق انتهاء الدورة: من ${dstr(sc.optimistic.roundEnd)} (متفائل) إلى ${dstr(sc.pessimistic.roundEnd)} (متحفّظ). التوقع تقريبي ويفترض استمرار نفس وتيرة دخول الشاحنات.`:'';
   $('sheets').innerHTML=S.sheets.length?`<table><tr><th>الكشف</th><th>الأسماء</th><th>المعبّأ</th><th>المتبقي</th><th>بدأ</th><th>انتهى</th><th></th></tr>${r.sheets.map((x,i)=>`<tr><td>${x.name}</td><td>${nf(x.total)}</td><td>${nf(x.filled)}</td><td>${nf(x.total-x.filled)}</td><td>${dstr(x.startDate)}</td><td>${dstr(x.endDate)}</td><td><button class="x" onclick="delSheet(${i})">حذف</button></td></tr>`).join('')}</table>`:'';
-  $('entries').innerHTML=S.entries.length?`<table><tr><th>التاريخ</th><th>الشاحنات</th><th>المعبّأ</th><th></th></tr>${S.entries.map((e,i)=>({e,i})).sort((a,b)=>b.e.date.localeCompare(a.e.date)).map(({e,i})=>`<tr><td>${dstr(e.date)}</td><td>${e.trucks??'—'}</td><td>${nf(F.benefOf(e,r.perTruck))}${e.benef==null?' <span class="note">(محسوب)</span>':''}</td><td><button class="x" onclick="delEntry(${i})">حذف</button></td></tr>`).join('')}</table>`:'<p class="note">لا توجد إدخالات.</p>';
+  $('entries').innerHTML=S.entries.length?`<table><tr><th>التاريخ</th><th>الشاحنات</th><th>المعبّأ</th><th></th></tr>${S.entries.map((e,i)=>({e,i})).sort((a,b)=>b.e.date.localeCompare(a.e.date)).map(({e,i})=>`<tr><td>${dstr(e.date)}</td><td>${e.trucks??'—'}${e.auto?' <span class="note">(آلي)</span>':''}</td><td>${nf(F.benefOf(e,r.perTruck))}${e.benef==null?' <span class="note">(محسوب)</span>':''}</td><td><button class="x" onclick="delEntry(${i})">حذف</button></td></tr>`).join('')}</table>`:'<p class="note">لا توجد إدخالات.</p>';
   chart(r,total);
 }
 function chart(r,total){ // المعبّأ التراكمي + خط التوقع
@@ -134,7 +146,7 @@ function chart(r,total){ // المعبّأ التراكمي + خط التوقع
    ${r.roundEnd?`<line x1="${X(last.d)}" y1="${Y(last.v)}" x2="${X(r.roundEnd)}" y2="${Y(total)}" stroke="#b45309" stroke-width="2" stroke-dasharray="6"/>`:''}
    <text x="22" y="14" font-size="11" fill="#6b7686">${nf(total)}</text><text x="22" y="214" font-size="11" fill="#6b7686">${d0}</text><text x="578" y="214" font-size="11" fill="#6b7686" text-anchor="end">${endD}</text></svg>`;
 }
-render();
+render();loadPosts(true);
 </script>
 </body>
 </html>

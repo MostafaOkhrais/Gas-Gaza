@@ -15,3 +15,12 @@
 
 ## ملاحظة
 القناة لا تعرض معاينة ويب عامة، لذا الإدخال حالياً بلصق نص المنشور. الجلب التلقائي ممكن لاحقاً عبر Telegram API (Telethon) أو بوت مضاف للقناة.
+
+## الربط التلقائي بالقناة
+1. من https://my.telegram.org أنشئ `api_id` و`api_hash` (يُفضّل حساب تيليجرام مخصّص للأداة).
+2. محلياً: `pip install telethon && python fetcher/make_session.py` ثم أدخل الهاتف ورمز التحقق، فتحصل على `TG_SESSION`.
+3. في GitHub: Settings → Secrets → Actions، أضف `TG_API_ID` و`TG_API_HASH` و`TG_SESSION`.
+4. شغّل workflow «fetch-gas-posts» (ويعمل بعدها كل 3 ساعات) فيُحدَّث `data/posts.json`.
+5. فعّل GitHub Pages للمستودع؛ الصفحة تحمّل الملف تلقائياً عند فتحها وتضيف الإدخالات الجديدة (وُسمت «آلي» لمراجعتها).
+
+> `TG_SESSION` يعطي وصولاً كاملاً للحساب — لا تشاركه ولا تضعه في الكود.
